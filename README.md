@@ -67,6 +67,57 @@ ORDER_TRACKER_STATE_DIR=/tmp/order-tracker-state hermes-order-tracker --check
 
 For quiet monitoring, schedule the script with local cron delivery and have the cron prompt send Telegram only when stdout starts with `ALERT` or `ERROR`. Do not send Telegram for `NO_CHANGES` or `SETUP_NEEDED`.
 
+The repository also carries the DB-native production wrapper at
+`scripts/shipment_db_sync_websites.sh`. It imports every existing non-empty
+compatibility ledger, records absent inputs in
+`state/shipment_tracker/order_sync_missing_inputs.txt`, and continues the
+carrier/website/alert stages when one or both compatibility ledgers are absent.
+`HERMES_HOME`, `SHIPMENTCTL`, and `HERMES_INFISICAL_RUN` may be overridden for
+isolated tests; their defaults match a normal Hermes installation.
+
+## Recovery acceptance
+
+A valid archive alone does not prove that live shipment state was restored.
+After installing recovered files and running the normal sync wrapper, use the
+fail-closed acceptance helper:
+
+```bash
+python3 scripts/shipment_recovery_acceptance.py \
+  --hermes-home "$HOME/.hermes" \
+  --critical-cron shipment-db-sync-and-alert-30m \
+  --not-before 2026-07-29T15:00:00Z
+```
+
+The helper requires a valid, non-empty order ledger; a readable shipment DB;
+`PRAGMA integrity_check=ok`; all required domain tables; non-empty core domain
+tables; and a successful critical cron run at or after the recovery boundary.
+It emits JSON and exits nonzero on any failed check.
+
+For backup-to-restore count comparison, supply a protected baseline file:
+
+```json
+{
+  "domain_counts": {
+    "orders": 38,
+    "tracking_sources": 72,
+    "shipment_events": 116,
+    "shipment_current": 20,
+    "camex_packages": 51
+  }
+}
+```
+
+```bash
+python3 scripts/shipment_recovery_acceptance.py \
+  --hermes-home "$HOME/.hermes" \
+  --baseline-counts /path/to/shipment-baseline.json \
+  --critical-cron shipment-db-sync-and-alert-30m \
+  --not-before 2026-07-29T15:00:00Z
+```
+
+Counts lower than the recorded baseline fail acceptance. A newly recreated,
+integrity-clean but empty SQLite file therefore cannot produce `PASS`.
+
 ## Privacy notes
 
 - Do not commit `orders.json`, `state.json`, or `email_candidates.json`; they may contain order numbers or tracking URLs.
