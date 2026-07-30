@@ -102,6 +102,30 @@ class ShipmentRecoveryAcceptanceTests(unittest.TestCase):
         self.assertEqual(report["checks"]["sqlite_integrity"], "ok")
         self.assertIn("minimum_domain_rows", report["failed_checks"])
 
+    def test_missing_database_fails_closed(self):
+        self.write_ledger([{"id": "one"}])
+        self.write_jobs()
+
+        result = self.run_check()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["checks"]["shipment_database_exists"])
+        self.assertIn("shipment_database_exists", report["failed_checks"])
+
+    def test_corrupt_database_fails_closed(self):
+        self.write_ledger([{"id": "one"}])
+        self.database.write_bytes(b"not a sqlite database")
+        self.write_jobs()
+
+        result = self.run_check()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["checks"]["shipment_database_exists"])
+        self.assertIn("sqlite_readable", report["failed_checks"])
+        self.assertIn("sqlite_error", report["checks"])
+
     def test_stale_cron_success_before_restore_is_rejected(self):
         self.write_ledger([{"id": "one"}])
         self.write_database({"orders": 1, "tracking_sources": 1, "shipment_events": 1, "shipment_current": 1})
