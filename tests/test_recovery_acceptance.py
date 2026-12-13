@@ -137,6 +137,27 @@ class ShipmentRecoveryAcceptanceTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertIn("critical_crons", report["failed_checks"])
 
+    def test_invalid_row_minimum_cannot_pass_recovery(self):
+        self.write_ledger([{"id": "one"}])
+        self.write_database({
+            "orders": 1, "tracking_sources": 1, "shipment_events": 1, "shipment_current": 1,
+        })
+        self.write_jobs()
+        baseline = self.home / "shipment-baseline.json"
+
+        for minimum in (False, True, -1):
+            with self.subTest(minimum=minimum):
+                baseline.write_text(json.dumps({"domain_counts": {"orders": minimum}}))
+                result = self.run_check("--baseline-counts", str(baseline))
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                report = json.loads(result.stdout)
+                self.assertIn("baseline_domain_rows", report["failed_checks"])
+                self.assertIn("orders", report["checks"]["below_baseline"])
+
+        baseline.write_text(json.dumps({"domain_counts": {"orders": 1, "camex_packages": 0}}))
+        result = self.run_check("--baseline-counts", str(baseline))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_counts_below_recorded_baseline_are_rejected(self):
         self.write_ledger([{"id": "one"}])
         self.write_database({"orders": 2, "tracking_sources": 1, "shipment_events": 1, "shipment_current": 1})

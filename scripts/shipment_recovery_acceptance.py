@@ -109,7 +109,11 @@ def check_database(
                 table: {"actual": counts.get(table, 0), "minimum": minimum}
                 for table, minimum in baseline.items()
                 if table in DOMAIN_TABLES
-                and (not isinstance(minimum, int) or counts.get(table, 0) < minimum)
+                and (
+                    type(minimum) is not int
+                    or minimum < 0
+                    or counts.get(table, 0) < minimum
+                )
             }
             checks["below_baseline"] = below
             if below:
