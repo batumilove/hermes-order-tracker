@@ -126,6 +126,35 @@ class ShipmentRecoveryAcceptanceTests(unittest.TestCase):
         self.assertIn("sqlite_readable", report["failed_checks"])
         self.assertIn("sqlite_error", report["checks"])
 
+    def test_duplicate_critical_cron_jobs_are_rejected_in_any_order(self):
+        self.write_ledger([{"id": "one"}])
+        self.write_database({"orders": 1, "tracking_sources": 1, "shipment_events": 1, "shipment_current": 1})
+        healthy = {
+            "name": "shipment-db-sync-and-alert-30m",
+            "last_status": "ok",
+            "last_error": None,
+            "last_run_at": "2026-07-29T15:16:44+00:00",
+        }
+        failed = {
+            "name": "shipment-db-sync-and-alert-30m",
+            "last_status": "failed",
+            "last_error": "boom",
+            "last_run_at": "2026-07-29T15:16:44+00:00",
+        }
+        for jobs in ([healthy, failed], [failed, healthy]):
+            with self.subTest(order=[job["last_status"] for job in jobs]):
+                (self.home / "cron" / "jobs.json").write_text(json.dumps({"jobs": jobs}))
+
+                result = self.run_check()
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["verdict"], "FAIL")
+                self.assertEqual(report["failed_checks"], ["critical_crons"])
+                cron = report["checks"]["critical_crons"]["shipment-db-sync-and-alert-30m"]
+                self.assertFalse(cron["ok"])
+                self.assertEqual(cron["reason"], "duplicate")
+
     def test_stale_cron_success_before_restore_is_rejected(self):
         self.write_ledger([{"id": "one"}])
         self.write_database({"orders": 1, "tracking_sources": 1, "shipment_events": 1, "shipment_current": 1})
