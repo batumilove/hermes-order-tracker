@@ -109,7 +109,11 @@ def check_database(
                 table: {"actual": counts.get(table, 0), "minimum": minimum}
                 for table, minimum in baseline.items()
                 if table in DOMAIN_TABLES
-                and (not isinstance(minimum, int) or counts.get(table, 0) < minimum)
+                and (
+                    type(minimum) is not int
+                    or minimum < 0
+                    or counts.get(table, 0) < minimum
+                )
             }
             checks["below_baseline"] = below
             if below:
@@ -148,15 +152,22 @@ def check_crons(
         failures.append("critical_crons")
         return
 
-    by_name = {job.get("name"): job for job in jobs}
+    by_name: dict[Any, list[dict[str, Any]]] = {}
+    for job in jobs:
+        by_name.setdefault(job.get("name"), []).append(job)
     cron_results: dict[str, Any] = {}
     cron_failed = False
     for name in names:
-        job = by_name.get(name)
-        if job is None:
+        matches = by_name.get(name, [])
+        if not matches:
             cron_results[name] = {"ok": False, "reason": "missing"}
             cron_failed = True
             continue
+        if len(matches) > 1:
+            cron_results[name] = {"ok": False, "reason": "duplicate"}
+            cron_failed = True
+            continue
+        job = matches[0]
         try:
             last_run = parse_timestamp(str(job.get("last_run_at")))
         except (TypeError, ValueError):
